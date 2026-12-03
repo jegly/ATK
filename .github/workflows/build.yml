@@ -1,5 +1,6 @@
 # Builds the app (wails build), runs the Go tests and packages the .deb (nfpm)
-# on every push to main and every PR, including Dependabot's.
+# and the snap (from that .deb) on every push to main and every PR, including
+# Dependabot's.
 # Nothing is published from here; see release.yml.
 #
 # Built inside the latest Ubuntu (ubuntu:latest). The .deb's library
@@ -79,5 +80,42 @@ jobs:
         with:
           name: deb
           path: build/atk_*_amd64.deb
+          if-no-files-found: error
+          retention-days: 14
+
+  # Packs the snap from the .deb above, so it's the snap of this commit (not
+  # the last release, which snapcraft.yaml pins for local builds). The snap
+  # bundles its own adb, fastboot and scrcpy (stage-packages in snapcraft.yaml).
+  snap:
+    name: Package snap
+    needs: build
+    # The snap's base is core26 and it's packed in destructive mode, which
+    # needs a matching 26.04 host - a VM runner, since snapd can't run in a
+    # container.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: deb
+          path: build/
+
+      - name: Point the snap at this build's .deb
+        run: python3 .github/ci/snap-use-local-deb.py
+
+      - name: Install snapcraft
+        run: sudo snap install snapcraft --classic --channel=9.x/stable
+
+      # Destructive mode installs build/stage packages straight onto this
+      # throwaway runner instead of starting an LXD or Multipass VM.
+      - name: Pack snap
+        run: sudo snapcraft pack --destructive-mode --output build/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: snap
+          path: build/*.snap
           if-no-files-found: error
           retention-days: 14
