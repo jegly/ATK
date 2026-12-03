@@ -89,11 +89,12 @@ jobs:
   snap:
     name: Package snap
     needs: build
-    # The snap's base is core26 and it's packed in destructive mode, which
-    # needs a matching 26.04 host - a VM runner, since snapd can't run in a
-    # container.
+    # Packed inside a clean Ubuntu 26.04 LXD container (snapcraft's managed
+    # mode), like a fresh 26.04 machine. Destructive mode on the runner itself
+    # failed: the runner image's customised apt setup didn't resolve all the
+    # stage packages. A VM runner is needed for snapd/LXD (not a container).
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
 
@@ -105,21 +106,23 @@ jobs:
       - name: Point the snap at this build's .deb
         run: python3 .github/ci/snap-use-local-deb.py
 
-      # Destructive mode fetches stage-packages from this host's apt, and the
-      # runner image ships without fresh package lists. adb, fastboot and
-      # scrcpy are in universe.
-      - name: Refresh apt
+      - name: Set up LXD
         run: |
-          sudo add-apt-repository -y universe
-          sudo apt-get update -qq
+          sudo snap install lxd 2>/dev/null || sudo snap refresh lxd
+          sudo lxd waitready
+          sudo lxd init --auto
+          sudo usermod -a -G lxd "$USER"
+          # Docker on the runner sets the FORWARD policy to DROP, which cuts
+          # LXD containers off from the network (apt, snap store).
+          sudo iptables -P FORWARD ACCEPT
+          sudo ip6tables -P FORWARD ACCEPT || true
 
       - name: Install snapcraft
         run: sudo snap install snapcraft --classic --channel=9.x/stable
 
-      # Destructive mode installs build/stage packages straight onto this
-      # throwaway runner instead of starting an LXD or Multipass VM.
+      # sg: this step's shell predates the lxd group membership above.
       - name: Pack snap
-        run: sudo snapcraft pack --destructive-mode --output build/
+        run: sg lxd -c 'snapcraft pack --use-lxd --verbosity=brief --output build/'
 
       - uses: actions/upload-artifact@v7
         with:
@@ -127,3 +130,14 @@ jobs:
           path: build/*.snap
           if-no-files-found: error
           retention-days: 14
+
+      # On failure, keep snapcraft's full log (the step output only shows the
+      # last error line).
+      - name: Upload snapcraft logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: snapcraft-logs
+          path: ~/.local/state/snapcraft/log/
+          if-no-files-found: ignore
+          retention-days: 7
