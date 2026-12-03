@@ -291,6 +291,14 @@ export const ReadAPKEntry = (apkPath: string, entry: string) => window['go']['ma
 // @ts-ignore
 export const ExportAudit = (audit: any, format: string) => window['go']['main']['App']['ExportAudit'](audit, format)
 
+// Cellular network security
+// @ts-ignore
+export const GetCellSecurity = (): Promise<import('./types').CellSecurityReport> => window['go']['main']['App']['GetCellSecurity']()
+// @ts-ignore
+export const CellSecReconnect = (): Promise<void> => window['go']['main']['App']['CellSecReconnect']()
+// @ts-ignore
+export const OpenCellSecuritySettings = (): Promise<void> => window['go']['main']['App']['OpenCellSecuritySettings']()
+
 // App lock
 // @ts-ignore
 export const AppLockStatus = (): Promise<{ enabled: boolean; requireForDanger: boolean }> => window['go']['main']['App']['AppLockStatus']()

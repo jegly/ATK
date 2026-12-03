@@ -1,11 +1,12 @@
 import { useState, useEffect, useCallback } from 'react'
-import { RefreshCw, Wifi, WifiOff, RotateCcw, Shield, Cpu, Battery, HardDrive, Monitor } from 'lucide-react'
+import { RefreshCw, Wifi, WifiOff, RotateCcw, Shield, Cpu, Battery, HardDrive, Monitor, RadioTower, ChevronRight } from 'lucide-react'
 import {
   GetDevices, GetDeviceInfo, GetSecurityOverview, EnableWirelessAdb,
-  ConnectWirelessAdb, DisconnectWirelessAdb, Reboot
+  ConnectWirelessAdb, DisconnectWirelessAdb, Reboot, GetCellSecurity
 } from '../../lib/wails'
 import { notify } from '../../lib/notify'
-import type { Device, DeviceInfo } from '../../lib/types'
+import { toneText, plmn, bandsLabel, staleHint } from '../../lib/cellsec'
+import type { Device, DeviceInfo, View, CellSecurityReport } from '../../lib/types'
 
 interface SecurityOverview {
   root: string; selinux: string; verifiedBoot: string; bootloaderLocked: string
@@ -13,10 +14,11 @@ interface SecurityOverview {
   secure: string; buildType: string; buildTags: string; adbEnabled: string; devOptions: string
 }
 
-export default function ViewDashboard() {
+export default function ViewDashboard({ onNavigate }: { onNavigate?: (v: View) => void }) {
   const [devices, setDevices] = useState<Device[]>([])
   const [info, setInfo] = useState<DeviceInfo | null>(null)
   const [sec, setSec] = useState<SecurityOverview | null>(null)
+  const [cell, setCell] = useState<CellSecurityReport | null>(null)
   const [loading, setLoading] = useState(false)
   const [infoLoading, setInfoLoading] = useState(false)
   const [wirelessIp, setWirelessIp] = useState('')
@@ -38,10 +40,16 @@ export default function ViewDashboard() {
     setInfoLoading(true)
     setInfo(null)
     setSec(null)
+    setCell(null)
     try {
-      const [i, s] = await Promise.all([GetDeviceInfo(), GetSecurityOverview().catch(() => null)])
+      const [i, s, c] = await Promise.all([
+        GetDeviceInfo(),
+        GetSecurityOverview().catch(() => null),
+        GetCellSecurity().catch(() => null),
+      ])
       setInfo(i)
       setSec(s)
+      setCell(c)
     } catch (e: any) {
       notify.error(e)
     } finally {
@@ -234,6 +242,43 @@ export default function ViewDashboard() {
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {/* Network Security — mobile network cipher at a glance */}
+      {cell && (
+        <div className="card p-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <RadioTower size={14} className="text-accent-green" />
+            <p className="section-title">Network Security</p>
+            <span className="text-[11px] text-text-muted ml-1">mobile network encryption</span>
+            {onNavigate && (
+              <button onClick={() => onNavigate('netsec')} className="btn-ghost text-xs ml-auto">
+                Details <ChevronRight size={12} />
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-6 gap-y-2">
+            {[
+              { label: 'Network',    value: cell.airplaneMode ? 'Airplane mode' : cell.connection.dataRatLabel, cls: '' },
+              { label: 'Operator',   value: [cell.connection.operator, plmn(cell.connection.mcc, cell.connection.mnc)].filter(Boolean).join(' · '), cls: '' },
+              { label: 'Bands',      value: bandsLabel(cell.connection.bands, cell.connection.accessTech), cls: 'font-mono' },
+              { label: 'Signal',     value: cell.connection.signal, cls: '' },
+              { label: 'Encryption', value: cell.current ? `${cell.current.encryption.code} · ${cell.current.encryption.name}` : '', cls: cell.current ? toneText[cell.current.encryption.tone] : '' },
+              { label: 'Integrity',  value: cell.current ? `${cell.current.integrity.code} · ${cell.current.integrity.name}` : '', cls: cell.current ? toneText[cell.current.integrity.tone] : '' },
+              { label: 'Reported',   value: cell.current ? `${cell.current.time} (${cell.current.generation} ${cell.current.event.startsWith('AS_') ? 'radio' : 'core'})` : '', cls: '' },
+              { label: 'ID exposure', value: cell.disclosures.length ? `${cell.disclosures.length} in log` : 'none seen', cls: cell.disclosures.length ? 'text-danger' : 'text-accent-green' },
+            ].map(r => (
+              <div key={r.label} className="flex items-start gap-2 min-w-0">
+                <span className="text-text-muted text-xs w-24 shrink-0 pt-0.5">{r.label}</span>
+                <span className={`text-xs truncate text-text-primary ${r.cls}`} title={r.value}>{r.value || 'N/A'}</span>
+              </div>
+            ))}
+          </div>
+          {!cell.current && cell.note && (
+            <p className="text-[11px] text-warn">{cell.note}</p>
+          )}
+          {staleHint(cell) && <p className="text-[11px] text-warn">{staleHint(cell)}</p>}
         </div>
       )}
 

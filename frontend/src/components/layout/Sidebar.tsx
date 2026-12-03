@@ -1,7 +1,8 @@
 import {
   LayoutDashboard, FolderOpen, Package, PackagePlus, Terminal,
   Zap, Wrench, Settings, Shield,
-  ScrollText, Search, Lock, Archive, SlidersHorizontal, ScanSearch, MonitorSmartphone, Rocket, HardDriveDownload
+  ScrollText, Search, Lock, Archive, SlidersHorizontal, ScanSearch, MonitorSmartphone, Rocket, HardDriveDownload,
+  RadioTower
 } from 'lucide-react'
 import { useState, useEffect, useMemo, useRef } from 'react'
 import type { View } from '../../lib/types'
@@ -30,6 +31,7 @@ const navItems: NavItem[] = [
   { view: 'intentlab',    icon: <Rocket size={17} />,          label: 'Intent Lab' },
   { view: 'apkaudit',     icon: <ScanSearch size={17} />,      label: 'APK Audit' },
   { view: 'certs',        icon: <Lock size={17} />,            label: 'Certificates' },
+  { view: 'netsec',       icon: <RadioTower size={17} />,      label: 'Network Security' },
   { view: 'backup',       icon: <Archive size={17} />,         label: 'Backup' },
   { view: 'props',        icon: <SlidersHorizontal size={17}/>, label: 'Prop Editor' },
   { view: 'utilities',    icon: <Wrench size={17} />,          label: 'Utilities',    dividerBefore: true },

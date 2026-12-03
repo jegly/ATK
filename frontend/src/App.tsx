@@ -23,6 +23,7 @@ import ViewProps        from './components/views/ViewProps'
 import ViewFlasher      from './components/views/ViewFlasher'
 import ViewGsiLoader    from './components/views/ViewGsiLoader'
 import ViewUtilities    from './components/views/ViewUtilities'
+import ViewNetSecurity  from './components/views/ViewNetSecurity'
 import ViewSettings     from './components/views/ViewSettings'
 import { CheckSystemRequirements } from './lib/wails'
 import { getSidebarPosition, onSidebarPositionChange, getSidebarLabels, onSidebarLabelsChange } from './lib/layout'
@@ -53,7 +54,7 @@ export default function App() {
 
   const renderView = () => {
     switch (view) {
-      case 'dashboard':    return <ViewDashboard />
+      case 'dashboard':    return <ViewDashboard onNavigate={setView} />
       case 'files':        return <ViewFiles />
       case 'mirror':       return <ViewScreenMirror />
       case 'packages':     return <ViewPackages />
@@ -70,6 +71,7 @@ export default function App() {
       case 'flasher':      return <ViewFlasher />
       case 'gsiloader':    return <ViewGsiLoader />
       case 'utilities':    return <ViewUtilities />
+      case 'netsec':       return <ViewNetSecurity />
       case 'settings':     return <ViewSettings />
       default:             return <ViewDashboard />
     }

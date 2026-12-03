@@ -292,4 +292,66 @@ export type View =
   | 'flasher'
   | 'pixelflasher'
   | 'utilities'
+  | 'netsec'
   | 'settings'
+
+// ── Cellular network security (backend_cellsec.go) ──────────────────────────
+export type CellTone = 'good' | 'warn' | 'bad' | 'none'
+
+export interface CellAlgo {
+  code: string
+  name: string
+  detail: string
+  tone: CellTone
+}
+
+export interface CellSecEvent {
+  time: string
+  event: string
+  eventLabel: string
+  generation: string
+  encryption: CellAlgo
+  integrity: CellAlgo
+  unprotectedEmergency: boolean
+}
+
+export interface CellDisclosure {
+  time: string
+  identifier: string
+  message: string
+  emergency: boolean
+  raw: string
+}
+
+export interface CellConnection {
+  operator: string
+  mcc: string
+  mnc: string
+  dataRat: string
+  dataRatLabel: string
+  voiceRat: string
+  dataState: string
+  voiceState: string
+  accessTech: string
+  bands: string[]
+  carrierAggregation: boolean
+  roaming: string
+  nrState: string
+  enDcAvailable: boolean
+  expectedFamily: string
+  signal: string
+}
+
+export interface CellSecurityReport {
+  connection: CellConnection
+  current: CellSecEvent | null
+  currentAS: CellSecEvent | null
+  history: CellSecEvent[]
+  disclosures: CellDisclosure[]
+  halVersion: number
+  supported: 'yes' | 'no' | 'unknown'
+  androidStatus: string
+  androidSeverity: string
+  airplaneMode: boolean
+  note: string
+}

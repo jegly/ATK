@@ -40,6 +40,7 @@ export const TOGGLEABLE_VIEWS: { view: string; label: string }[] = [
   { view: 'intentlab', label: 'Intent Lab' },
   { view: 'apkaudit', label: 'APK Audit' },
   { view: 'certs', label: 'Certificates' },
+  { view: 'netsec', label: 'Network Security' },
   { view: 'backup', label: 'Backup' },
   { view: 'props', label: 'Prop Editor' },
   { view: 'utilities', label: 'Utilities' },
