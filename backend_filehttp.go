@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"path/filepath"
 )
 
 // fileHandler serves device/local files to the webview (used by the Files image
@@ -23,18 +22,23 @@ func (a *App) fileHandler() http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 
 		if q.Get("src") == "local" {
-			// ServeFile's built-in ".." rejection only applies to r.URL.Path, not to
-			// a path we hand it explicitly — so confirm p resolves to a real,
-			// regular file before serving it (blocks traversal to devices/pipes/dirs
-			// and nonexistent paths, satisfies CodeQL go/path-injection).
-			clean := filepath.Clean(p)
-			info, err := os.Stat(clean)
+			// Only files the Files view listed are served, by the path recorded
+			// when they were listed (backend_filegrants.go) - the request can't
+			// name an arbitrary file.
+			path, ok := grantedLocalFile(p)
+			if !ok {
+				http.Error(w, "not available", http.StatusForbidden)
+				return
+			}
+			// Must still be a regular file (not a device, pipe or dir it was
+			// swapped for since it was listed).
+			info, err := os.Stat(path)
 			if err != nil || !info.Mode().IsRegular() {
 				http.Error(w, "invalid path", http.StatusBadRequest)
 				return
 			}
 			// ServeFile picks the Content-Type and supports range requests.
-			http.ServeFile(w, r, clean)
+			http.ServeFile(w, r, path)
 			return
 		}
 

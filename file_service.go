@@ -284,6 +284,8 @@ func (a *App) ListLocalFiles(path string) ([]FileEntry, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to list %s: %w", path, err)
 	}
+	// Lets the /__file viewer route open these files (and only listed ones).
+	grantLocalDir(path, entries)
 
 	files := make([]FileEntry, 0, len(entries))
 	for _, e := range entries {
