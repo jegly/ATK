@@ -105,6 +105,14 @@ jobs:
       - name: Point the snap at this build's .deb
         run: python3 .github/ci/snap-use-local-deb.py
 
+      # Destructive mode fetches stage-packages from this host's apt, and the
+      # runner image ships without fresh package lists. adb, fastboot and
+      # scrcpy are in universe.
+      - name: Refresh apt
+        run: |
+          sudo add-apt-repository -y universe
+          sudo apt-get update -qq
+
       - name: Install snapcraft
         run: sudo snap install snapcraft --classic --channel=9.x/stable
 
