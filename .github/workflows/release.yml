@@ -1,11 +1,16 @@
-# Builds the .deb, attests it, and publishes a GitHub release, all in one run.
+# Builds the .deb and the snap, attests both, and publishes a GitHub release.
 # Run it from the Actions tab (Release > Run workflow). Nothing is published
-# unless every step passes (Go tests included). Afterwards the new version and
-# checksum are committed to main (nfpm.yaml and README.md).
+# unless every job passes (Go tests and the snap build included). Afterwards
+# the new version and checksums are committed to main (nfpm.yaml, README.md,
+# and snap/snapcraft.yaml, which is re-pinned to the new release .deb).
 #
-# Built inside the latest Ubuntu (ubuntu:latest). The .deb's library
-# minimums come from dpkg-shlibdeps (.github/ci/deb-depends.sh), so they
-# track the newest release.
+#   deb      builds the .deb inside the latest Ubuntu (ubuntu:latest). Its
+#            library minimums come from dpkg-shlibdeps
+#            (.github/ci/deb-depends.sh), so they track the newest release.
+#   snap     packs the snap from that .deb in a clean Ubuntu 26.04 LXD
+#            container (core26 base; bundles adb, fastboot and scrcpy).
+#   publish  checksums, attests, tags, releases, then commits the version
+#            bump from a fresh checkout.
 name: Release
 
 on:
@@ -21,22 +26,20 @@ on:
         default: ""
 
 permissions:
-  contents: write     # tag, release, version/README commit
-  id-token: write     # build attestation
-  attestations: write
+  contents: read
 
 concurrency:
   group: release
   cancel-in-progress: false
 
 env:
-  DEB_GLOB: build/atk_*_amd64.deb
-  # Any versioned .deb filename in README.md, rewritten to the new one.
+  # Any versioned .deb / .snap filename in README.md, rewritten to the new one.
   DEB_NAME_REGEX: 'atk_[0-9][0-9.]*_amd64\.deb'
+  SNAP_NAME_REGEX: 'android-tool-kit_[0-9][0-9.]*_amd64\.snap'
 
 jobs:
-  release:
-    name: Build, attest and publish .deb
+  deb:
+    name: Build and test .deb
     runs-on: ubuntu-latest
     container: ubuntu:latest
     defaults:
@@ -44,10 +47,12 @@ jobs:
         # Container jobs default to sh; the steps use bash.
         shell: bash
     timeout-minutes: 60
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      last_tag: ${{ steps.ver.outputs.last_tag }}
     env:
       GH_TOKEN: ${{ github.token }}
       INPUT_VERSION: ${{ inputs.version }}
-      INPUT_NOTES: ${{ inputs.notes }}
     steps:
       - name: Install build tools
         env:
@@ -136,31 +141,132 @@ jobs:
           go test -tags webkit2_41 ./...
           .github/ci/deb-depends.sh
           nfpm pkg --packager deb --config nfpm.ci.yaml --target build/
+          shopt -s nullglob
+          debs=(build/atk_*_amd64.deb)
+          [[ ${#debs[@]} -eq 1 ]] || { echo "::error::Expected one .deb, found: ${debs[*]}"; exit 1; }
 
-      - name: Checksum
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-deb
+          path: build/atk_*_amd64.deb
+          if-no-files-found: error
+          retention-days: 7
+
+  snap:
+    name: Package snap
+    needs: deb
+    # Clean Ubuntu 26.04 LXD container, same as the Build workflow's snap job.
+    # A VM runner is needed for snapd/LXD (not a container).
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-deb
+          path: build/
+
+      - name: Point the snap at the release .deb
+        run: python3 .github/ci/snap-use-local-deb.py
+
+      - name: Set up LXD
+        run: |
+          sudo snap install lxd 2>/dev/null || sudo snap refresh lxd
+          sudo lxd waitready
+          sudo lxd init --auto
+          sudo usermod -a -G lxd "$USER"
+          # Docker on the runner sets the FORWARD policy to DROP, which cuts
+          # LXD containers off from the network (apt, snap store).
+          sudo iptables -P FORWARD ACCEPT
+          sudo ip6tables -P FORWARD ACCEPT || true
+
+      - name: Install snapcraft
+        run: sudo snap install snapcraft --classic --channel=9.x/stable
+
+      # sg: this step's shell predates the lxd group membership above.
+      - name: Pack snap
+        run: |
+          sg lxd -c 'snapcraft pack --use-lxd --verbosity=brief --output build/'
+          shopt -s nullglob
+          snaps=(build/android-tool-kit_*_amd64.snap)
+          [[ ${#snaps[@]} -eq 1 ]] || { echo "::error::Expected one .snap, found: ${snaps[*]}"; exit 1; }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-snap
+          path: build/android-tool-kit_*_amd64.snap
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload snapcraft logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: snapcraft-logs
+          path: ~/.local/state/snapcraft/log/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  publish:
+    name: Attest and publish
+    needs: [deb, snap]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write     # tag, release, version/README commit
+      id-token: write     # build attestation
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.deb.outputs.version }}
+      LAST_TAG: ${{ needs.deb.outputs.last_tag }}
+      INPUT_NOTES: ${{ inputs.notes }}
+    steps:
+      # Fresh checkout of the commit that was built: nothing here is touched
+      # by the build, so the version-bump commit at the end applies cleanly.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          path: dist/
+          merge-multiple: true
+
+      - name: Checksums
         id: sum
         run: |
           shopt -s nullglob
-          debs=($DEB_GLOB)
-          [[ ${#debs[@]} -eq 1 ]] || { echo "::error::Expected one .deb, found: ${debs[*]}"; exit 1; }
-          (cd "$(dirname "${debs[0]}")" && sha256sum "$(basename "${debs[0]}")") > SHA256SUMS
+          debs=(dist/atk_*_amd64.deb); snaps=(dist/android-tool-kit_*_amd64.snap)
+          [[ ${#debs[@]} -eq 1 && ${#snaps[@]} -eq 1 ]] || { echo "::error::Expected one .deb and one .snap, found: ${debs[*]} ${snaps[*]}"; exit 1; }
+          (cd dist && sha256sum "$(basename "${debs[0]}")" "$(basename "${snaps[0]}")") > SHA256SUMS
           cat SHA256SUMS
-          echo "path=${debs[0]}" >> "$GITHUB_OUTPUT"
-          echo "deb=$(basename "${debs[0]}")" >> "$GITHUB_OUTPUT"
-          echo "sha=$(cut -d' ' -f1 SHA256SUMS)" >> "$GITHUB_OUTPUT"
+          {
+            echo "deb=$(basename "${debs[0]}")"
+            echo "deb_path=${debs[0]}"
+            echo "deb_sha=$(sha256sum "${debs[0]}" | cut -d' ' -f1)"
+            echo "snap=$(basename "${snaps[0]}")"
+            echo "snap_path=${snaps[0]}"
+            echo "snap_sha=$(sha256sum "${snaps[0]}" | cut -d' ' -f1)"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Attest build provenance
         uses: actions/attest-build-provenance@v4
         with:
-          subject-path: ${{ steps.sum.outputs.path }}
+          subject-path: |
+            ${{ steps.sum.outputs.deb_path }}
+            ${{ steps.sum.outputs.snap_path }}
 
       - name: Publish release
         env:
-          VERSION: ${{ steps.ver.outputs.version }}
-          LAST_TAG: ${{ steps.ver.outputs.last_tag }}
           DEB: ${{ steps.sum.outputs.deb }}
-          DEB_PATH: ${{ steps.sum.outputs.path }}
-          SHA: ${{ steps.sum.outputs.sha }}
+          DEB_PATH: ${{ steps.sum.outputs.deb_path }}
+          DEB_SHA: ${{ steps.sum.outputs.deb_sha }}
+          SNAP: ${{ steps.sum.outputs.snap }}
+          SNAP_PATH: ${{ steps.sum.outputs.snap_path }}
+          SNAP_SHA: ${{ steps.sum.outputs.snap_sha }}
         run: |
           args=(-f tag_name="v$VERSION" -f target_commitish="$GITHUB_SHA")
           [[ -n "$LAST_TAG" ]] && args+=(-f previous_tag_name="$LAST_TAG")
@@ -168,41 +274,51 @@ jobs:
           {
             [[ -n "$INPUT_NOTES" ]] && printf '%s\n\n' "$INPUT_NOTES"
             cat generated.md
-            printf '\n## Verify\n\n| File | SHA-256 |\n|---|---|\n| `%s` | `%s` |\n\n' "$DEB" "$SHA"
-            printf '```bash\nsha256sum %s\n```\n\n' "$DEB"
-            printf 'Build provenance: the [attestation](https://github.com/%s/attestations) shows the package was built by this repository'"'"'s release workflow from tag `v%s`. With the GitHub CLI: `gh attestation verify %s --repo %s`.\n' "$GITHUB_REPOSITORY" "$VERSION" "$DEB" "$GITHUB_REPOSITORY"
+            printf '\n## Install the snap\n\n```bash\nsudo snap install --dangerous %s\nsudo snap connect android-tool-kit:adb-support\n```\n\n' "$SNAP"
+            printf '`--dangerous` is needed because this snap file is not from the Snap Store; check its checksum and attestation below first.\n'
+            printf '\n## Verify\n\n| File | SHA-256 |\n|---|---|\n| `%s` | `%s` |\n| `%s` | `%s` |\n\n' "$DEB" "$DEB_SHA" "$SNAP" "$SNAP_SHA"
+            printf '```bash\nsha256sum -c SHA256SUMS --ignore-missing\n```\n\n'
+            printf 'Build provenance: the [attestation](https://github.com/%s/attestations) shows the packages were built by this repository'"'"'s release workflow from tag `v%s`. With the GitHub CLI: `gh attestation verify <file> --repo %s`.\n' "$GITHUB_REPOSITORY" "$VERSION" "$GITHUB_REPOSITORY"
           } > notes.md
 
           # Tag first, then a draft with the files, then publish: an immutable
           # release is complete the moment it goes public.
           git tag "v$VERSION" "$GITHUB_SHA"
           git push origin "refs/tags/v$VERSION"
-          if ! gh release create "v$VERSION" "$DEB_PATH" SHA256SUMS --draft --verify-tag \
+          if ! gh release create "v$VERSION" "$DEB_PATH" "$SNAP_PATH" SHA256SUMS --draft --verify-tag \
               --title "v$VERSION" --notes-file notes.md; then
             git push --delete origin "refs/tags/v$VERSION"
             exit 1
           fi
           gh release edit "v$VERSION" --draft=false --latest
-          echo "Published v$VERSION: $DEB ($SHA)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Published v$VERSION: $DEB ($DEB_SHA), $SNAP ($SNAP_SHA)" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Commit version and checksum to main
+      - name: Commit version and checksums to main
         env:
-          VERSION: ${{ steps.ver.outputs.version }}
           DEB: ${{ steps.sum.outputs.deb }}
-          SHA: ${{ steps.sum.outputs.sha }}
+          DEB_SHA: ${{ steps.sum.outputs.deb_sha }}
+          SNAP: ${{ steps.sum.outputs.snap }}
+          SNAP_SHA: ${{ steps.sum.outputs.snap_sha }}
         run: |
+          sed -i "s/^version: \"[^\"]*\"/version: \"$VERSION\"/" nfpm.yaml
+          python3 .github/ci/snap-pin-release.py "$VERSION" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/$DEB" "$DEB_SHA"
           python3 - <<'EOF'
           import os, re
-          deb, sha, repo = os.environ["DEB"], os.environ["SHA"], os.environ["GITHUB_REPOSITORY"]
+          e = os.environ
+          deb, snap, repo = e["DEB"], e["SNAP"], e["GITHUB_REPOSITORY"]
           p = "README.md"
           s = open(p).read()
-          s = re.sub(os.environ["DEB_NAME_REGEX"], deb, s)
+          s = re.sub(e["DEB_NAME_REGEX"], deb, s)
+          s = re.sub(e["SNAP_NAME_REGEX"], snap, s)
           start, end = "<!-- release-checksums:start -->", "<!-- release-checksums:end -->"
-          block = (f"{start}\n| File | SHA-256 |\n|---|---|\n| `{deb}` | *sha256:{sha}* |\n\n"
-                   f"Verify a download:\n\n```bash\nsha256sum {deb}\n```\n\n"
-                   f"The [build attestation](https://github.com/{repo}/attestations) shows it was built by this "
+          block = (f"{start}\n| File | SHA-256 |\n|---|---|\n"
+                   f"| `{deb}` | *sha256:{e['DEB_SHA']}* |\n"
+                   f"| `{snap}` | *sha256:{e['SNAP_SHA']}* |\n\n"
+                   f"Verify a download:\n\n```bash\nsha256sum {deb} {snap}\n```\n\n"
+                   f"The [build attestation](https://github.com/{repo}/attestations) shows they were built by this "
                    "repository's release workflow (with the GitHub CLI: "
-                   f"`gh attestation verify {deb} --repo {repo}`).\n{end}")
+                   f"`gh attestation verify <file> --repo {repo}`).\n{end}")
           if start in s and end in s:
               s = s[:s.index(start)] + block + s[s.index(end) + len(end):]
           else:
@@ -211,10 +327,10 @@ jobs:
           EOF
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add README.md nfpm.yaml
-          git commit -m "Release v$VERSION: version and checksum" -m "$DEB sha256 $SHA"
+          git add README.md nfpm.yaml snap/snapcraft.yaml
+          git commit -m "Release v$VERSION: version and checksums" -m "$DEB sha256 $DEB_SHA" -m "$SNAP sha256 $SNAP_SHA"
           for i in 1 2 3; do
-            git pull --rebase --quiet origin main && git push origin HEAD:main && exit 0
+            git pull --rebase --autostash --quiet origin main && git push origin HEAD:main && exit 0
             sleep 5
           done
           echo "::warning::Could not push the version/README update to main; the release itself is published." | tee -a "$GITHUB_STEP_SUMMARY"
