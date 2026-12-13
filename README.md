@@ -128,13 +128,13 @@ The releases page publishes checksums. Verify before installing.
 <!-- release-checksums:start -->
 | File | SHA-256 |
 |---|---|
-| `atk_1.3.11_amd64.deb` | *sha256:e43e37ff67fa8812025bfeaf55fc6769f309d9550cad3728c3d1381e3b7ade41* |
-| `android-tool-kit_1.3.11_amd64.snap` | *sha256:83ee58cf580b66b204275727073f50ae0aeb3f05233a107e5cf59b11d9d66ca8* |
+| `atk_1.3.12_amd64.deb` | *sha256:72be6da29940937d6ead67760bf0e65dd9364fe4329e29e353134b42238ae770* |
+| `android-tool-kit_1.3.12_amd64.snap` | *sha256:5698568443c643a5167e1a076d87f2d6825aef27a9dc2c1fccc830d3041de2e2* |
 
 Verify a download:
 
 ```bash
-sha256sum atk_1.3.11_amd64.deb android-tool-kit_1.3.11_amd64.snap
+sha256sum atk_1.3.12_amd64.deb android-tool-kit_1.3.12_amd64.snap
 ```
 
 The [build attestation](https://github.com/jegly/ATK/attestations) shows they were built by this repository's release workflow (with the GitHub CLI: `gh attestation verify <file> --repo jegly/ATK`).
