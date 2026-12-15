@@ -1,7 +1,7 @@
 name: android-tool-kit
 title: ATK · Android Toolkit
 base: core26
-version: '1.3.12'
+version: '1.3.13'
 summary: All-in-one ADB and fastboot command centre for Android power users
 description: |
   **ATK** (Android Toolkit) is an all-in-one ADB and fastboot command centre
@@ -66,9 +66,9 @@ apps:
 parts:
   atk:
     plugin: dump
-    source: https://github.com/jegly/ATK/releases/download/v1.3.12/atk_1.3.12_amd64.deb
+    source: https://github.com/jegly/ATK/releases/download/v1.3.13/atk_1.3.13_amd64.deb
     source-type: deb
-    source-checksum: sha256/72be6da29940937d6ead67760bf0e65dd9364fe4329e29e353134b42238ae770
+    source-checksum: sha256/6497a784a992b40f03b0a9807298ff240b0755ca9305ebfc1272822e76e0cd51
     # The deb's Depends plus the tools ATK finds on PATH. A strict snap can't
     # run the host's adb/fastboot/scrcpy, so it ships its own.
     stage-packages:
