@@ -8,7 +8,7 @@ require (
 	github.com/godbus/dbus/v5 v5.2.4
 	github.com/ncruces/zenity v0.10.15
 	github.com/ulikunitz/xz v0.5.18
-	github.com/wailsapp/wails/v2 v2.17.2
+	github.com/wailsapp/wails/v2 v2.17.3
 	golang.org/x/crypto v0.62.0
 )
 
