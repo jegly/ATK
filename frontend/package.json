@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@fontsource/ibm-plex-sans": "^5.3.1",
-    "@fontsource/jetbrains-mono": "^5.3.1",
+    "@fontsource/jetbrains-mono": "^6.0.0",
     "@types/three": "^0.188.0",
     "lucide-react": "^1.96.0",
     "pixi.js": "^8.24.0",
